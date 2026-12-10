@@ -1,5 +1,8 @@
-mdoc.raoqu.cc {
-    root * /www/wwwroot/mdoc
+# Merge deploy/mdoc-tls-global.conf into the existing global options block first.
+*.doc.raoqu.cc {
+    tls {
+        on_demand
+    }
     encode zstd gzip
-    file_server
+    reverse_proxy 127.0.0.1:8090
 }

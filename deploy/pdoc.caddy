@@ -1,0 +1,14 @@
+pdoc.raoqu.cc {
+    root * /www/server/pages/docs
+    handle /api/* {
+        reverse_proxy 127.0.0.1:7878
+    }
+    encode gzip
+    file_server
+    @spa {
+        not path /api*
+        not path /assets*
+        not path *.ico
+    }
+    rewrite @spa /index.html
+}

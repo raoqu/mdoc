@@ -1,0 +1,17 @@
+[Unit]
+Description=Mdoc read-only publication gateway
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/mdocman-site
+Environment=SITE_ROOT=/www/wwwroot/mdoc-sites
+Environment=SITE_DOMAIN=doc.raoqu.cc
+Environment=SITE_ADDR=127.0.0.1:8090
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

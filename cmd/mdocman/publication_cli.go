@@ -45,10 +45,7 @@ func runPublicationCLI(s *server, args []string, out io.Writer) error {
 			if json.Unmarshal(data, &fields) == nil && fields["theme"] == nil && fields["themeModule"] != nil {
 				config.Theme = ""
 			}
-			if err = json.Unmarshal(data, &config); err != nil {
-				return err
-			}
-			if err = validatePublicationConfig(config); err != nil {
+			if config, err = decodePublicationConfig(data, config); err != nil {
 				return err
 			}
 			if err = writePublicationJSON(filepath.Join(root, "config.json"), config); err != nil {
@@ -57,7 +54,7 @@ func runPublicationCLI(s *server, args []string, out io.Writer) error {
 		}
 		encoder := json.NewEncoder(out)
 		encoder.SetIndent("", "  ")
-		return encoder.Encode(config)
+		return encoder.Encode(publicPublicationConfig(config))
 	case "theme":
 		if len(args) != 2 || args[1] != "install" {
 			return errors.New("用法：mdoc publish theme install")

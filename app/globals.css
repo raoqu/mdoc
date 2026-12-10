@@ -169,6 +169,7 @@ kbd {
 }
 
 .sidebar-topline > button,
+.sidebar-preview-controls > button,
 .workspace-header button,
 .reflect-formatting-toolbar button {
   display: inline-grid;
@@ -184,6 +185,7 @@ kbd {
 }
 
 .sidebar-topline > button:hover,
+.sidebar-preview-controls > button:hover,
 .workspace-header button:hover,
 .reflect-formatting-toolbar button:hover,
 .workspace-header button.active {
@@ -191,13 +193,14 @@ kbd {
   color: var(--text);
 }
 
-.sidebar-topline > button:disabled {
+.sidebar-topline > button:disabled,
+.sidebar-preview-controls > button:disabled {
   opacity: 0.28;
   cursor: default;
 }
 
 .sidebar-topline > .sidebar-publish-button.publishing,
-.sidebar-topline > .sidebar-preview-button.previewing {
+.sidebar-preview-controls > .sidebar-preview-button.previewing {
   opacity: 1;
   color: var(--accent);
   background: var(--accent-soft);
@@ -216,6 +219,20 @@ kbd {
   min-width: 0;
   flex: 1;
 }
+
+.sidebar-preview-controls { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+.sidebar-preview-controls > .sidebar-public-link-trigger { width: 16px; opacity: 0; transition: opacity 120ms ease; }
+.sidebar-preview-controls:hover > .sidebar-public-link-trigger,
+.sidebar-preview-controls:focus-within > .sidebar-public-link-trigger,
+.sidebar-preview-controls > .sidebar-public-link-trigger[aria-expanded="true"] { opacity: 1; }
+.sidebar-public-link-menu { position: absolute; top: 100%; left: -64px; z-index: 10; width: 210px; padding-top: 6px; }
+.sidebar-public-link-menu a { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 20px #0002; color: var(--text); text-decoration: none; }
+.sidebar-public-link-menu a:hover { background: var(--surface-raised, var(--sidebar)); }
+.sidebar-public-link-menu a > svg { flex-shrink: 0; color: var(--text-secondary); }
+.sidebar-public-link-menu a > span { min-width: 0; display: grid; gap: 4px; }
+.sidebar-public-link-menu strong { font-size: 12px; font-weight: 500; }
+.sidebar-public-link-menu small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
+@media (hover: none) { .sidebar-preview-controls > .sidebar-public-link-trigger { opacity: 1; } }
 
 .knowledge-base-create-backdrop {
   position: fixed;

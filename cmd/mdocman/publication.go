@@ -21,20 +21,26 @@ import (
 	"github.com/gofrs/flock"
 
 	"mdocman/internal/hugoengine"
+	"mdocman/internal/publishedsite"
 )
 
 const stackModule = "github.com/CaiJimmy/hugo-theme-stack/v3"
 
 type publicationConfig struct {
-	Theme        string `json:"theme,omitempty"`
-	TreeTheme    string `json:"treeTheme,omitempty"`
-	Title        string `json:"title"`
-	BaseURL      string `json:"baseURL"`
-	Subtitle     string `json:"subtitle"`
-	ThemeModule  string `json:"themeModule"`
-	ThemeVersion string `json:"themeVersion"`
-	IncludeTOC   bool   `json:"includeTOC"`
-	DeployTarget string `json:"deployTarget"`
+	SiteID             string `json:"siteID,omitempty"`
+	Subdomain          string `json:"subdomain,omitempty"`
+	Theme              string `json:"theme,omitempty"`
+	TreeTheme          string `json:"treeTheme,omitempty"`
+	Title              string `json:"title"`
+	BaseURL            string `json:"baseURL"`
+	Subtitle           string `json:"subtitle"`
+	ThemeModule        string `json:"themeModule"`
+	ThemeVersion       string `json:"themeVersion"`
+	IncludeTOC         bool   `json:"includeTOC"`
+	DeployTarget       string `json:"deployTarget"`
+	PasswordProtected  bool   `json:"passwordProtected"`
+	AccessPasswordHash string `json:"accessPasswordHash,omitempty"`
+	AccessKey          string `json:"accessKey,omitempty"`
 }
 
 type publicationResult struct {
@@ -47,7 +53,8 @@ type publicationResult struct {
 }
 
 func defaultPublicationConfig() publicationConfig {
-	return publicationConfig{Theme: "stack", Title: "墨笺文档", BaseURL: "https://mdoc.raoqu.cc/", Subtitle: "公开的笔记与文档", ThemeModule: stackModule, ThemeVersion: "v3.31.0", IncludeTOC: true, DeployTarget: "root@10.6.0.1:/www/wwwroot/mdoc/"}
+	id := publicationSiteID()
+	return publicationConfig{SiteID: id, Subdomain: id, Theme: "stack", Title: "墨笺文档", BaseURL: publicationSiteURL(id), Subtitle: "公开的笔记与文档", ThemeModule: stackModule, ThemeVersion: "v3.31.0", IncludeTOC: true, DeployTarget: publicationSiteTarget("root@10.6.0.1", id)}
 }
 
 // Each database has its own settings, content projection and output. Freeze the
@@ -67,9 +74,17 @@ func (s *server) publicationScope() (*server, string, error) {
 
 func readPublicationConfig(root string) (publicationConfig, error) {
 	config := defaultPublicationConfig()
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return config, err
+	}
+	lock := flock.New(filepath.Join(root, ".config.lock"))
+	if err := lock.Lock(); err != nil {
+		return config, err
+	}
+	defer lock.Unlock()
 	data, err := os.ReadFile(filepath.Join(root, "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return config, nil
+		return config, writePublicationJSON(filepath.Join(root, "config.json"), config)
 	}
 	if err != nil {
 		return config, err
@@ -78,9 +93,26 @@ func readPublicationConfig(root string) (publicationConfig, error) {
 	if json.Unmarshal(data, &fields) == nil && fields["theme"] == nil {
 		config.Theme = ""
 	}
-	err = json.Unmarshal(data, &config)
-	if err == nil {
-		config.BaseURL = strings.TrimRight(config.BaseURL, "/") + "/"
+	if err = json.Unmarshal(data, &config); err != nil {
+		return config, err
+	}
+	changed := fields["siteID"] == nil || config.SiteID == ""
+	if config.SiteID == "" {
+		config.SiteID = publicationSiteID()
+	}
+	if fields["subdomain"] == nil {
+		config.Subdomain = publicationSubdomain(config.BaseURL)
+	}
+	if strings.TrimRight(config.BaseURL, "/") == "https://mdoc.raoqu.cc" || config.BaseURL == "" {
+		config.Subdomain = config.SiteID
+		config.BaseURL = publicationSiteURL(config.Subdomain)
+		server := strings.SplitN(config.DeployTarget, ":", 2)[0]
+		config.DeployTarget = publicationSiteTarget(server, config.SiteID)
+		changed = true
+	}
+	config.BaseURL = strings.TrimRight(config.BaseURL, "/") + "/"
+	if changed {
+		err = writePublicationJSON(filepath.Join(root, "config.json"), config)
 	}
 	return config, err
 }
@@ -105,8 +137,26 @@ func validatePublicationConfig(config publicationConfig) error {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") && u.Path != "" && u.Path != "/" {
 		return errors.New("站点 URL 必须是完整的 HTTP(S) 地址，可带子路径，不含查询参数")
 	}
+	if config.managedSite() {
+		if !publishedsite.ValidSiteLabel(config.Subdomain) || config.BaseURL != publicationSiteURL(config.Subdomain) {
+			return errors.New("子域名站点必须使用 https://<子域名>.doc.raoqu.cc/，不能包含端口或子路径")
+		}
+		if config.DeployTarget != "" {
+			if _, err = publicationRemoteRoot(config); err != nil {
+				return err
+			}
+		}
+	}
 	if (config.Theme == "" || config.ThemeModule != "") && (!themeModulePattern.MatchString(config.ThemeModule) || !strings.Contains(strings.Split(config.ThemeModule, "/")[0], ".") || !themeVersionPattern.MatchString(config.ThemeVersion)) {
 		return errors.New("主题需使用 Hugo Module 路径及固定版本号（如 v3.31.0）")
+	}
+	if config.PasswordProtected {
+		if u.Scheme != "https" {
+			return errors.New("密码访问必须使用 HTTPS 站点 URL")
+		}
+		if err := config.credentials().Validate(); err != nil {
+			return errors.New("请设置有效的访问密码（至少 8 个字符）")
+		}
 	}
 	if config.DeployTarget != "" {
 		return validateDeployTarget(config.DeployTarget)
@@ -212,11 +262,12 @@ func (s *server) publicationSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPut {
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-		if err = json.NewDecoder(r.Body).Decode(&config); err != nil {
+		data, readErr := io.ReadAll(r.Body)
+		if readErr != nil {
 			http.Error(w, "invalid JSON", 400)
 			return
 		}
-		if err = validatePublicationConfig(config); err != nil {
+		if config, err = decodePublicationConfig(data, config); err != nil {
 			http.Error(w, err.Error(), 400)
 			return
 		}
@@ -240,7 +291,14 @@ func (s *server) publicationSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	jsonOut(w, map[string]any{"themes": themes, "config": config, "documents": summaries, "themeInstalled": scoped.publicationThemeInstalled(config), "hugoVersion": hugoengine.Version(), "hugoExtended": hugoengine.Extended(), "directory": root, "previewURL": "/site/"})
+	w.Header().Set("Cache-Control", "no-store")
+	publicURL := ""
+	if _, savedErr := os.Stat(filepath.Join(root, "config.json")); savedErr == nil && validateDeployTarget(config.DeployTarget) == nil {
+		if u, parseErr := url.Parse(config.BaseURL); parseErr == nil && u.Host != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			publicURL = config.BaseURL
+		}
+	}
+	jsonOut(w, map[string]any{"themes": themes, "config": publicPublicationConfig(config), "documents": summaries, "themeInstalled": scoped.publicationThemeInstalled(config), "hugoVersion": hugoengine.Version(), "hugoExtended": hugoengine.Extended(), "directory": root, "previewURL": "/site/", "publicURL": publicURL})
 }
 
 func (s *server) publicationActions(w http.ResponseWriter, r *http.Request) {
@@ -402,7 +460,7 @@ func (s *server) installPublicationTheme(ctx context.Context, config publication
 	if err = os.RemoveAll(filepath.Join(temp, ".hugo-cache")); err != nil {
 		return output, err
 	}
-	if err = writePublicationJSON(filepath.Join(temp, "installed.json"), config); err != nil {
+	if err = writePublicationJSON(filepath.Join(temp, "installed.json"), publicPublicationConfig(config)); err != nil {
 		return output, err
 	}
 	if err = replacePublicationDirectory(temp, target); err != nil {
@@ -531,6 +589,11 @@ func (s *server) runPublication(ctx context.Context, root string, config publica
 		if err := validateDeployTarget(config.DeployTarget); err != nil {
 			return result, err
 		}
+		if config.PasswordProtected && !config.managedSite() {
+			if err := checkPublicationGateway(ctx, config.BaseURL); err != nil {
+				return result, err
+			}
+		}
 	}
 	if !s.publicationThemeInstalled(config) {
 		return result, errors.New("请先单独安装所选主题（设置 → 文档发布 → 安装主题，或 mdoc publish theme install）")
@@ -586,7 +649,15 @@ func (s *server) runPublication(ctx context.Context, root string, config publica
 			return result, errors.New("Hugo 未生成站点首页，请检查主题")
 		}
 	}
-	if err = writePublicationJSON(filepath.Join(release, "manifest.json"), map[string]any{"builtAt": time.Now().UTC(), "documents": len(docs), "config": config}); err != nil {
+	if config.PasswordProtected {
+		if err = publishedsite.Seal(filepath.Join(release, "public"), config.credentials()); err != nil {
+			return result, err
+		}
+		if err = writePublicationJSON(filepath.Join(release, "access.json"), config.credentials()); err != nil {
+			return result, err
+		}
+	}
+	if err = writePublicationJSON(filepath.Join(release, "manifest.json"), map[string]any{"builtAt": time.Now().UTC(), "documents": len(docs), "config": publicPublicationConfig(config)}); err != nil {
 		return result, err
 	}
 	if err = replacePublicationDirectory(release, filepath.Join(root, "current")); err != nil {
@@ -595,10 +666,34 @@ func (s *server) runPublication(ctx context.Context, root string, config publica
 	result.Documents = len(docs)
 	result.Output = filepath.Join(root, "current", "public")
 	if deploy {
+		if config.managedSite() {
+			output, registerErr := registerPublicationSite(ctx, config)
+			result.Log += output
+			if registerErr != nil {
+				return result, registerErr
+			}
+			directory := strings.TrimRight(strings.SplitN(config.DeployTarget, ":", 2)[1], "/")
+			if err = checkPublicationSiteGateway(ctx, config.BaseURL, config.SiteID, directory); err != nil {
+				return result, err
+			}
+		}
 		output, deployErr := publicationCommand(ctx, root, "rsync", "-az", "--checksum", "--delete-delay", "--delay-updates", "--safe-links", "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=15", "--", result.Output+string(os.PathSeparator), strings.TrimRight(config.DeployTarget, "/")+"/")
 		result.Log += output
 		if deployErr != nil {
 			return result, deployErr
+		}
+		output, deployErr = deployPublicationAccess(ctx, root, config)
+		result.Log += output
+		if deployErr != nil {
+			return result, deployErr
+		}
+		if config.managedSite() {
+			if err = checkPublicationAvailability(ctx, config); err != nil {
+				return result, err
+			}
+		}
+		if config.PasswordProtected {
+			result.Log += "\n密码保护已发布：服务端验证后返回原文档链接。\n"
 		}
 	}
 	result.OK = true

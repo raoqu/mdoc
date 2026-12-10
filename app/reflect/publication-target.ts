@@ -4,6 +4,19 @@ export interface PublicationTarget {
   publishDirectory: string;
 }
 
+export const publicationDomain = "doc.raoqu.cc";
+
+export function publicationSubdomainURL(subdomain: string): string {
+  return `https://${subdomain.toLowerCase()}.${publicationDomain}/`;
+}
+
+export function parsePublicationSubdomain(baseURL: string): string {
+  try {
+    const hostname = new URL(baseURL).hostname;
+    return hostname.endsWith(`.${publicationDomain}`) ? hostname.slice(0, -publicationDomain.length - 1) : "";
+  } catch { return ""; }
+}
+
 // Keep the existing deployTarget format for saved configurations and the CLI.
 export function parsePublicationTarget(target: string): PublicationTarget {
   const separator = target.indexOf(":");

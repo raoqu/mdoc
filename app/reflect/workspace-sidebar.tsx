@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
+  ExternalLink,
   FilePlus2,
   Files,
   FolderOpen,
@@ -23,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PinnedDocumentTree } from "./pinned-document-tree";
+import { publicationResponseJSON, type PublicationStatus } from "./publication-api";
 import type { TreePlacement } from "./document-tree";
 import { allTags, localDateKey } from "./markdown";
 import type {
@@ -126,6 +129,39 @@ export function WorkspaceSidebar({
   const [knowledgeBaseMenuOpen, setKnowledgeBaseMenuOpen] = useState(false);
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const knowledgeBaseMenuRef = useRef<HTMLDivElement>(null);
+  const [publicLink, setPublicLink] = useState<{ knowledgeBase: string; url: string } | null>(null);
+  const [publicLinkOpen, setPublicLinkOpen] = useState(false);
+  const publicLinkRef = useRef<HTMLDivElement>(null);
+  const publicLinkTriggerRef = useRef<HTMLButtonElement>(null);
+  const publicLinkAnchorRef = useRef<HTMLAnchorElement>(null);
+  const publicLinkRequestRef = useRef<AbortController | null>(null);
+  const publicLinkMenuId = useId();
+  const activeKnowledgeBaseName = knowledgeBaseCatalog?.active;
+  const publicURL = !knowledgeBaseSwitching && publicLink && publicLink.knowledgeBase === activeKnowledgeBaseName ? publicLink.url : "";
+  const refreshPublicLink = useCallback(() => {
+    if (!activeKnowledgeBaseName || knowledgeBaseSwitching) return;
+    publicLinkRequestRef.current?.abort();
+    const controller = new AbortController();
+    publicLinkRequestRef.current = controller;
+    fetch("/api/publication", { signal: controller.signal })
+      .then(publicationResponseJSON<PublicationStatus>)
+      .then((status) => {
+        if (!controller.signal.aborted) setPublicLink({ knowledgeBase: activeKnowledgeBaseName, url: status.publicURL ?? "" });
+      })
+      .catch(() => {});
+  }, [activeKnowledgeBaseName, knowledgeBaseSwitching]);
+  useEffect(() => {
+    refreshPublicLink();
+    return () => publicLinkRequestRef.current?.abort();
+  }, [refreshPublicLink]);
+  useEffect(() => {
+    if (!publicLinkOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!publicLinkRef.current?.contains(event.target as Node)) setPublicLinkOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [publicLinkOpen]);
   const tags = allTags(documents).slice(0, 8);
   const activeKnowledgeBase = knowledgeBaseCatalog?.knowledgeBases.find(
     (knowledgeBase) => knowledgeBase.name === knowledgeBaseCatalog.active,
@@ -177,6 +213,20 @@ export function WorkspaceSidebar({
         >
           {publishing ? <LoaderCircle className="sidebar-publish-spinner" size={17} /> : <Globe size={17} />}
         </button>
+        <div
+          ref={publicLinkRef}
+          className="sidebar-preview-controls"
+          onMouseEnter={() => { refreshPublicLink(); if (window.matchMedia("(hover: hover)").matches) setPublicLinkOpen(true); }}
+          onMouseLeave={() => setPublicLinkOpen(false)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPublicLinkOpen(false); }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") { event.stopPropagation(); setPublicLinkOpen(false); publicLinkTriggerRef.current?.focus(); }
+            if (event.key === "ArrowDown" && publicURL) {
+              event.preventDefault(); setPublicLinkOpen(true);
+              requestAnimationFrame(() => publicLinkAnchorRef.current?.focus());
+            }
+          }}
+        >
         <button
           type="button"
           className={`sidebar-preview-button ${previewing ? "previewing" : ""}`}
@@ -188,6 +238,26 @@ export function WorkspaceSidebar({
         >
           {previewing ? <LoaderCircle className="sidebar-publish-spinner" size={17} /> : <Eye size={17} />}
         </button>
+        {publicURL ? <>
+          <button
+            ref={publicLinkTriggerRef}
+            type="button"
+            className="sidebar-public-link-trigger"
+            title="打开公网链接"
+            aria-label="公网访问菜单"
+            aria-expanded={publicLinkOpen}
+            aria-controls={publicLinkMenuId}
+            onFocus={refreshPublicLink}
+            onClick={() => setPublicLinkOpen((open) => !open)}
+          ><ChevronDown size={12} /></button>
+          {publicLinkOpen ? <div id={publicLinkMenuId} className="sidebar-public-link-menu">
+            <a ref={publicLinkAnchorRef} href={publicURL} title={publicURL} target="_blank" rel="noopener noreferrer" onClick={() => setPublicLinkOpen(false)}>
+              <ExternalLink size={15} />
+              <span><strong>打开公网链接</strong><small>{publicURL}</small></span>
+            </a>
+          </div> : null}
+        </> : null}
+        </div>
         <span className="sidebar-topline-spacer" />
         <button
           type="button"

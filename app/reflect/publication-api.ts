@@ -1,4 +1,6 @@
 export interface PublicationConfig {
+  siteID?: string;
+  subdomain?: string;
   theme?: string;
   treeTheme?: string;
   title: string;
@@ -8,6 +10,9 @@ export interface PublicationConfig {
   themeVersion: string;
   includeTOC: boolean;
   deployTarget: string;
+  passwordProtected?: boolean;
+  passwordConfigured?: boolean;
+  accessPassword?: string;
 }
 
 export interface PublicationStatus {
@@ -17,6 +22,7 @@ export interface PublicationStatus {
   themeInstalled: boolean;
   directory: string;
   previewURL: string;
+  publicURL?: string;
 }
 
 export interface PublicationResult {

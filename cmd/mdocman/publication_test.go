@@ -137,6 +137,8 @@ func TestPublicationSettingsAndIsolation(t *testing.T) {
 	defer closeServer()
 	config := defaultPublicationConfig()
 	config.Title = "Saved title"
+	config.BaseURL = "https://first.example.test/"
+	config.Subdomain = ""
 	config.DeployTarget = "deploy@192.0.2.10:/var/www/first/"
 	payload, _ := json.Marshal(config)
 	response := httptest.NewRecorder()
@@ -163,6 +165,8 @@ func TestPublicationSettingsAndIsolation(t *testing.T) {
 		t.Fatalf("databases share publication directory: %v", err)
 	}
 	otherConfig := defaultPublicationConfig()
+	otherConfig.BaseURL = "https://second.example.test/"
+	otherConfig.Subdomain = ""
 	otherConfig.DeployTarget = "deploy@192.0.2.20:/var/www/second/"
 	otherPayload, _ := json.Marshal(otherConfig)
 	response = httptest.NewRecorder()

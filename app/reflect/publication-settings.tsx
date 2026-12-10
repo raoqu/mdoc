@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Download, ExternalLink, Globe, Play, Save } from "lucide-react";
-import { formatPublicationTarget, parsePublicationTarget, type PublicationTarget } from "./publication-target";
+import { formatPublicationTarget, parsePublicationTarget, parsePublicationSubdomain, publicationDomain, publicationSubdomainURL, type PublicationTarget } from "./publication-target";
 import {
   publicationResponseJSON as responseJSON,
   type PublicationConfig,
@@ -94,22 +94,35 @@ export function PublicationSettings({ knowledgeBaseLabel, pendingSave, publishin
 
   return <section className="publication-settings">
     <h2>{knowledgeBaseLabel} · 发布配置</h2>
-    <p className="settings-section-copy">配置仅用于此知识库。每个知识库可设置自己的服务器和发布目录。</p>
+    <p className="settings-section-copy">配置仅用于此知识库。每个知识库拥有独立子域名、发布目录和访问密码，新增站点无需修改 Caddy。</p>
     <p className="settings-section-copy">在笔记右侧勾选“标记为发布”，或在 Markdown frontmatter 中设置 <code>publish: true</code>。只发布当前知识库中已保存的标记文档；私密、回收站和 <code>draft: true</code> 文档始终排除。取消标记后再次部署即可撤下。</p>
     <fieldset disabled={disabled}>
       <legend>发布服务器</legend>
       <label>Server IP<input value={target.serverIP} onChange={(event) => setTarget({ ...target, serverIP: event.target.value })} placeholder="10.6.0.1" autoCapitalize="none" spellCheck={false} aria-describedby="publication-server-help" /></label>
       <p id="publication-server-help" className="settings-section-copy">填写 IPv4 地址或主机名，不含 http://、用户名或端口。</p>
       <label>SSH 用户<input value={target.sshUser} onChange={(event) => setTarget({ ...target, sshUser: event.target.value })} placeholder="留空使用本机 SSH 默认用户" autoCapitalize="none" spellCheck={false} /></label>
-      <label>发布目录<input value={target.publishDirectory} onChange={(event) => setTarget({ ...target, publishDirectory: event.target.value })} placeholder="/www/wwwroot/mdoc/" autoCapitalize="none" spellCheck={false} aria-describedby="publication-directory-help" /></label>
-      <p id="publication-directory-help" className="settings-section-copy">使用服务器上的绝对路径，至少三级目录，例如 /var/www/notes/。使用本机 SSH 密钥连接；不同知识库应使用不同目录，部署会删除该目录中已撤下的页面和附件。</p>
+      <label>发布目录<input value={target.publishDirectory} onChange={(event) => setTarget({ ...target, publishDirectory: event.target.value })} placeholder="/www/wwwroot/mdoc-sites/站点ID/public/" autoCapitalize="none" spellCheck={false} aria-describedby="publication-directory-help" /></label>
+      <p id="publication-directory-help" className="settings-section-copy">使用本机 SSH 密钥连接。子域名站点的目录以 /{config.siteID}/public/ 结尾，前面的根目录需与发布服务一致；修改子域名时目录保持不变。部署会删除此目录中已撤下的页面和附件。</p>
     </fieldset>
     <fieldset disabled={disabled}>
       <legend>站点</legend>
       <label>站点标题<input value={config.title} onChange={(event) => field("title", event.target.value)} /></label>
       <label>站点说明<input value={config.subtitle} onChange={(event) => field("subtitle", event.target.value)} /></label>
-      <label>访问 URL<input type="url" value={config.baseURL} onChange={(event) => field("baseURL", event.target.value)} placeholder="https://mdoc.raoqu.cc/" /></label>
+      <label>子域名名称<input value={config.subdomain ?? ""} onChange={(event) => {
+        const subdomain = event.target.value.toLowerCase();
+        setConfig({ ...config, subdomain, baseURL: publicationSubdomainURL(subdomain) });
+      }} placeholder="例如 public 或 private" autoCapitalize="none" spellCheck={false} maxLength={63} aria-describedby="publication-subdomain-help" /></label>
+      <p id="publication-subdomain-help" className="settings-section-copy">名称后自动加 .{publicationDomain}。默认随机编码，可改为易记名称；使用 1–63 位字母、数字或连字符，首尾不能是连字符。修改后重新发布，原子域名入口会撤下。</p>
+      <label>访问 URL<input type="url" value={config.baseURL} onChange={(event) => setConfig({ ...config, baseURL: event.target.value, subdomain: parsePublicationSubdomain(event.target.value) })} placeholder="https://public.doc.raoqu.cc/" /></label>
       <label className="publication-checkbox"><input type="checkbox" checked={config.includeTOC} onChange={(event) => field("includeTOC", event.target.checked)} />显示文章目录</label>
+    </fieldset>
+    <fieldset disabled={disabled}>
+      <legend>访问权限</legend>
+      <label className="publication-checkbox"><input type="checkbox" checked={Boolean(config.passwordProtected)} onChange={(event) => setConfig({ ...config, passwordProtected: event.target.checked, accessPassword: "" })} />需要密码访问</label>
+      {config.passwordProtected ? <>
+        <label>{config.passwordConfigured ? "更换访问密码" : "访问密码"}<input type="password" value={config.accessPassword ?? ""} onChange={(event) => field("accessPassword", event.target.value)} autoComplete="new-password" minLength={8} maxLength={72} placeholder={config.passwordConfigured ? "已设置，留空保留当前密码" : "至少 8 个字符"} aria-describedby="publication-password-help" /></label>
+        <p id="publication-password-help" className="settings-section-copy">访客输入密码后才能查看文档和附件，验证成功后进入原文档链接。密码修改后需重新发布，之前的登录会失效。首次启用需在服务器接入 Mdoc 只读发布服务，并使用 HTTPS。</p>
+      </> : <p className="settings-section-copy">发布后的文档可通过公网链接直接访问。</p>}
     </fieldset>
     <fieldset disabled={disabled}>
       <legend>Hugo 主题</legend>

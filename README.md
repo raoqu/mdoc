@@ -94,7 +94,7 @@ Electron 安装包由桌面壳的打包流程生成。
 与开发缓存。
 
 两种模式均生成 `dist/bin/mdocman-site`，它是无数据库依赖的只读发布端。文档站默认通过
-内置 Hugo Extended 源码引擎 + Stack v3.31.0 构建，由远端 Caddy 托管。Hugo 运行时源码位于 `third_party/hugo/`，编译进 `mdoc`，无需另装 Hugo。
+内置 Hugo Extended 源码引擎 + Stack v3.31.0 构建，由远端 Caddy 和多站点发布服务托管。Hugo 运行时源码位于 `third_party/hugo/`，编译进 `mdoc`，无需另装 Hugo。
 发布主题单独安装；只有
 frontmatter 标记为 `publish: true` 且非私密、非回收站、非草稿的文档进入站点。
 完整流程见 [文档发布与 Hugo 主题](docs/文档发布.md)。
@@ -131,7 +131,7 @@ Reflect Open 的功能迁移状态参见
 ## 静态发布
 
 在笔记右侧勾选“标记为发布”，保存后打开“设置 → 文档发布”，依次安装主题、
-生成预览、发布到服务器。默认目标为 `https://mdoc.raoqu.cc/`。
+生成预览、发布到服务器。每个知识库默认生成独立的随机子域名 `https://kb-<随机编码>.doc.raoqu.cc/`，可在发布配置中改为 `public`、`private` 等名称。修改后重新发布，原域名入口会撤下；新增知识库无需修改 Caddy。
 
 ```bash
 ./publish.sh theme install
@@ -142,4 +142,5 @@ Reflect Open 的功能迁移状态参见
 也可运行 `./mdoc publish help` 查看生产二进制命令。构建结果位于当前知识库的
 `~/.mdoc/publishing/<知识库哈希>/current/public/`，管理端通过 `/site/` 预览。
 每次部署都会重新筛选文档；取消发布后再次部署即可撤下对应页面和附件。
+各知识库可独立开启“需要密码访问”：由同一个只读发布服务按域名选择知识库，验证各自密码后进入原文档链接；密码站的公网目录仅保存加密内容。一次性接入 HTTPS 发布服务的步骤见 [多站点配置](docs/文档发布.md#4-服务器与-caddy)。原文档管理站域名改为 `pdoc.raoqu.cc`。
 原 `public-site/` 目录不再作为发布来源。
